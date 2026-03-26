@@ -1,0 +1,4 @@
+.env
+LICENSE
+node_modules
+dist

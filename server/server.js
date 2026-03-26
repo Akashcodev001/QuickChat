@@ -1,32 +1,50 @@
 import express from "express";
-import "dotenv/config";
+import dotenv from "dotenv";
 import cors from "cors";
 import http from "http";
+import path from "path";
+import { fileURLToPath } from "url";
 import { connectDB } from "./lib/db.js";
 import userRouter from "./routes/userRoutes.js";
 import messageRouter from "./routes/messageRoutes.js";
 import { Server } from "socket.io";
 
-// Create Express app and HTTP server
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+dotenv.config({ path: path.join(__dirname, ".env") });
+
+const requireEnv = (key) => {
+  const value = process.env[key]?.trim();
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${key}`);
+  }
+  return value;
+};
+
+
+requireEnv("JWT_SECRET");
+
+
 const app = express();
 const server = http.createServer(app);
 
-// Initialize socket.io server
+
 export const io = new Server(server, {
   cors: { origin: "*" },
 });
 
-// Store online users
-export const userSocketMap = {}; // { userId: socketId }
 
-// Socket.io connection handler
+export const userSocketMap = {};
+
+
 io.on("connection", (socket) => {
   const userId = socket.handshake.query.userId;
   console.log("User Connected", userId);
 
   if (userId) userSocketMap[userId] = socket.id;
 
-  // Emit online users to all connected clients
+ 
   io.emit("getOnlineUsers", Object.keys(userSocketMap));
 
   socket.on("disconnect", () => {
@@ -36,11 +54,11 @@ io.on("connection", (socket) => {
   });
 });
 
-// Middleware setup
+
 app.use(express.json({ limit: "4mb" }));
 app.use(cors());
 
-// Routes setup
+
 app.get("/", (req, res) => {
   res.send("Welcome to Quick Chat API");
 });
@@ -49,11 +67,24 @@ app.use("/api/status", (req, res) => res.send("Server is live"));
 app.use("/api/auth", userRouter);
 app.use("/api/messages", messageRouter);
 
-// Connect to MongoDB
+
 await connectDB();
 
 if (process.env.NODE_ENV !== "production") {
-  const PORT = process.env.PORT || 5000;
+  const PORT = Number(process.env.PORT) || 5000;
+
+  server.on("error", (error) => {
+    if (error.code === "EADDRINUSE") {
+      console.error(
+        `Port ${PORT} is already in use. Stop the other process or set a different PORT in .env.`
+      );
+      process.exit(1);
+    }
+
+    console.error("Server startup failed:", error.message);
+    process.exit(1);
+  });
+
   server.listen(PORT, () =>
     console.log(
       `Server is running on PORT: ${PORT} => http://localhost:${PORT}/api/status`
@@ -61,5 +92,5 @@ if (process.env.NODE_ENV !== "production") {
   );
 }
 
-// Export server for Vercel
+
 export default server;
